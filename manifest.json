@@ -2,10 +2,12 @@
   "apiVersion": 1,
   "id": "knowledge-mcp",
   "name": "Knowledge MCP",
+  "author": "Daniel Carlander",
   "icon": "brain-circuit",
   "version": "0.1.0",
   "minAppVersion": "0.9.3",
-  "description": "Lets Claude Code and other MCP clients read your knowledge graph, so explanations build on what you already know. Read-only.",
+  "description": "Lets Claude Code, Codex, pi and other MCP clients read your knowledge graph, so explanations build on what you already know. Read-only.",
   "main": "main.js",
-  "backend": "backend.cjs"
+  "backend": "backend.cjs",
+  "styles": "styles.css"
 }

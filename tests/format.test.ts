@@ -73,5 +73,7 @@ test("client config quotes paths with spaces for the shell and keeps JSON exact"
 	assert.equal(shellQuote("/Users/x/Application Support/it's"), `'/Users/x/Application Support/it'\\''s'`);
 	const cfg = clientConfig("/p/Application Support/mcp-server.mjs", "/d/data");
 	assert.equal(cfg.claudeCommand, `claude mcp add --scope user learnharness-knowledge -- node '/p/Application Support/mcp-server.mjs' --data /d/data`);
+	assert.equal(cfg.piCommand, `pi mcp add learnharness-knowledge -- node '/p/Application Support/mcp-server.mjs' --data /d/data`);
+	assert.equal(cfg.codexCommand, `codex mcp add learnharness-knowledge -- node '/p/Application Support/mcp-server.mjs' --data /d/data`);
 	assert.deepEqual(JSON.parse(cfg.mcpServersJson), { mcpServers: { "learnharness-knowledge": { command: "node", args: ["/p/Application Support/mcp-server.mjs", "--data", "/d/data"] } } });
 });

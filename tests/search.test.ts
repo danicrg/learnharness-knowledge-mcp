@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createGraphReader } from "../src/graph-files.ts";
-import { checkConcepts, chainIndex, createSearch, crossTopicChains, degrees, expand, fold, topics, words } from "../src/search.ts";
+import { checkConcepts, chainIndex, createSearch, crossTopicChains, degrees, expand, fold, queryWords, topics, words } from "../src/search.ts";
 import { makeDataDir, node } from "./fixture.ts";
 
 const graph = createGraphReader(makeDataDir()).read();
@@ -74,4 +74,21 @@ test("degrees count chain links; central ideas and cross-topic chains", () => {
 	assert.equal(crossTopicChains(graph), 0);
 	const g = createGraphReader(makeDataDir({ chainLines: [{ id: "c_x", premises: ["n_lb"], conclusion: "n_race", createdAt: "2026-11-03T00:00:00Z", provenance: [] }] })).read();
 	assert.equal(crossTopicChains(g), 1);
+});
+
+test("question framing is not part of the topic", () => {
+	assert.deepEqual(queryWords("How does a load balancer work?"), ["load", "balancer"]);
+	assert.deepEqual(queryWords("Why is the cache different from the replica?"), ["cache", "replica"]);
+	// "works" in a card ("recognition works through binding") must not pull it into every how-it-works question.
+	const search = createSearch(graph.propositions);
+	assert.deepEqual(search("How does a load balancer work?").map((h) => h.proposition.id), ["n_lb"]);
+	assert.deepEqual(search("how does it work"), []);
+});
+
+test("an unfamiliar topic sharing one incidental word returns nothing", () => {
+	const search = createSearch(graph.propositions);
+	// Only "requests" overlaps (1 of 4 topic words), below the coverage floor.
+	assert.deepEqual(search("mortgage amortization payment requests"), []);
+	// Two of four words overlap: kept.
+	assert.deepEqual(search("load balancer mortgage amortization").map((h) => h.proposition.id), ["n_lb"]);
 });

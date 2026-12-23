@@ -37,7 +37,8 @@ test("stdio: initialize, list, call every tool, and leave the data folder untouc
 		assert.equal(tools.length, 4);
 		const calls: Array<[string, Record<string, unknown>, RegExp]> = [
 			["knowledge_overview", {}, /6 propositions and 2 reasoning chains/],
-			["search_knowledge", { query: "how do vaccines win the race", limit: 2 }, /^2 of \d+ matching[\s\S]*\[n_race\]/],
+			["search_knowledge", { query: "how do vaccines win the race", limit: 2 }, /^1 of 1 matching[\s\S]*\[n_race\]/],
+			["search_knowledge", { query: "How does mortgage amortization work?" }, /^No propositions in the user's knowledge graph match/],
 			["get_propositions", { ids: ["n_clone"], depth: 1 }, /derives from: \[n_bind\][\s\S]*leads to: \[n_race\]/],
 			["check_concepts", { concepts: ["antibodies", "quantum entanglement"] }, /FOUND "antibodies"[\s\S]*NOT FOUND "quantum entanglement"/],
 		];

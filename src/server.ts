@@ -10,8 +10,9 @@ export const SERVER_NAME = "learnharness-knowledge";
 export const SERVER_VERSION = "0.1.0";
 
 export const INSTRUCTIONS = [
+	"Before almost any answer that explains, compares or teaches something, look up what the user already knows here and build on it.",
 	"This server holds the user's personal knowledge graph from LearnHarness: the ideas they have already learned, from tutoring sessions and their own notes, and the reasoning chains that connect them.",
-	"Use it for almost every answer that explains, compares, teaches or reasons about how or why something works, in any field: medicine and pharmacology, biology, chemistry, physics, food and cooking, engineering, networking, software, math, economics, history.",
+	"Use it for every answer that explains, compares, teaches or reasons about how or why something works, in any field: medicine and pharmacology, biology, chemistry, physics, food and cooking, engineering, networking, software, math, economics, history.",
 	"Before writing such an answer, call search_knowledge with the topic, or check_concepts with the ideas your answer will rely on. Lookups take milliseconds and the results are small.",
 	"Then build on what the user already knows: connect new material to their propositions by name, keep familiar ground brief, and say which needed ideas were not found so you explain those from scratch.",
 	"Skip the lookup only when nothing is being explained, such as small talk, editing a file or running a command.",

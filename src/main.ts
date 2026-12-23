@@ -46,7 +46,9 @@ export function activate(ctx: PluginFrontendContext): void {
 				top,
 				el("p", "lh-knowledge-mcp-hint", "Connect an assistant once; it reads your graph directly, also when this app is closed. Requires Node.js on your PATH."),
 				block("Claude Code", info.claudeCommand, "Run in a terminal. Registers the server for all your projects."),
-				block("Claude Desktop, pi and other MCP clients", info.mcpServersJson, "Merge into the client's MCP config file."),
+				block("pi", info.piCommand, "Run in a terminal, then /reload in open sessions."),
+				block("Codex", info.codexCommand, "Run in a terminal."),
+				block("Claude Desktop, Cursor and other MCP clients", info.mcpServersJson, "Merge into the client's MCP config file."),
 				el("p", "lh-knowledge-mcp-hint", `Data folder: ${info.dataDir}`),
 			);
 		};

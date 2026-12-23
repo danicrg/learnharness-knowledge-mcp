@@ -27,6 +27,23 @@ export function fold(word: string): string {
 	return word;
 }
 
+/** Words that frame a question rather than name its topic. Dropped from queries only, never
+ * from the index. Without this, "how does X work" matches any card that says "how" and "work". */
+const QUESTION_WORDS = new Set((
+	"how why what whats which work working happen happening explain explained difference different differ " +
+	"compare comparison versus vs between actually really basically keep make get turn use used mean meaning " +
+	"tell know understand learn"
+).split(" ").map(fold));
+
+/** Query words that name the topic: the tokenizer's words minus question framing. */
+export function queryWords(text: string): string[] {
+	return words(text).filter((w) => !QUESTION_WORDS.has(w));
+}
+
+/** A search hit must match at least this share of the query's topic words. Below it, matches are
+ * coincidental word overlap (a "rate" in a mortgage question and in a neuroscience card). */
+export const SEARCH_COVERAGE_FLOOR = 0.34;
+
 export function words(text: string): string[] {
 	return (text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !STOP_WORDS.has(w)).map(fold);
 }
@@ -75,7 +92,7 @@ export function createSearch(propositions: readonly Proposition[]): Search {
 	const averageLength = totalLength / textCount || 1;
 
 	return (query: string) => {
-		const terms = [...new Set(words(query))];
+		const terms = [...new Set(queryWords(query))];
 		if (terms.length === 0) return [];
 		const hits: SearchHit[] = [];
 		for (const { p, texts } of indexed) {
@@ -99,7 +116,7 @@ export function createSearch(propositions: readonly Proposition[]): Search {
 					matchedAlias = t.alias && words(t.alias).some((w) => terms.includes(w)) ? t.alias : undefined;
 				}
 			}
-			if (best > 0) hits.push({ proposition: p, score: best, coverage: bestCoverage, matchedAlias });
+			if (best > 0 && bestCoverage >= SEARCH_COVERAGE_FLOOR) hits.push({ proposition: p, score: best, coverage: bestCoverage, matchedAlias });
 		}
 		return hits.sort((a, b) => b.score - a.score || (a.proposition.id < b.proposition.id ? -1 : a.proposition.id > b.proposition.id ? 1 : 0));
 	};

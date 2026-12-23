@@ -31,7 +31,9 @@ In headless `claude -p` runs, set `MCP_CONNECTION_NONBLOCKING=0` so Claude Code 
    claude mcp add --scope user learnharness-knowledge -- node "<plugins>/knowledge-mcp/dist/mcp-server.mjs" --data "<LearnHarness data folder>"
    ```
 
-   For Claude Desktop, pi and others, merge the `mcpServers` block from the settings page into the client's config.
+   pi and Codex take the same form: `pi mcp add learnharness-knowledge -- node …` and `codex mcp add learnharness-knowledge -- node …`. For Claude Desktop, Cursor and others, merge the `mcpServers` block from the settings page into the client's config.
+
+   The server works with any MCP client over stdio. How often an assistant looks you up depends on how much of the server's instructions the client shows the model; the first sentence carries the trigger, since some clients (pi) show only that line.
 
 The server needs Node.js 20 or later on your PATH. Without `--data` it uses `LH_DATA_DIR`, then the desktop app's default data folder.
 
@@ -55,6 +57,10 @@ LearnHarness has no plugin hot reload: restart the app after reinstalling.
 ## License
 
 AGPL-3.0-only. See LICENSE and NOTICE.md.
+
+## Releasing
+
+`npm run build`, then `node scripts/release.mjs` builds `release/knowledge-mcp-<version>.zip` from `dist/`, checks it against the catalog's ZIP rules, installs the ZIP into a throwaway LearnHarness profile (standalone server from `LH_CHECKOUT`), checks that the plugin activates, that its backend and installed MCP server answer, and that it survives a restart, then deletes the profile. Add `--screenshot out.png` (with `PLAYWRIGHT_DIR` set) to capture the settings page. Then tag `v<version>` and publish a GitHub release with that ZIP as its only asset.
 
 ## Benchmarks
 
