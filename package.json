@@ -1,0 +1,26 @@
+{
+  "name": "learnharness-knowledge-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "sdk": "node ${LH_CHECKOUT:-../learnharness}/scripts/build-plugin-types.mjs .sdk",
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "test:mcp": "npm run build && tsx --test tests/mcp.protocol.ts",
+    "install:local": "npm run build && node scripts/install-plugin-local.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "24.13.3",
+    "esbuild": "0.28.2",
+    "learnharness-plugin-api": "file:.sdk",
+    "tsx": "4.23.12",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { clientConfig, shellQuote } from "../src/contract.ts";
+import { clean, fit, propositionLine, renderConcepts, renderOverview, renderSearch } from "../src/format.ts";
+import { createGraphReader } from "../src/graph-files.ts";
+import { checkConcepts, createSearch, topics } from "../src/search.ts";
+import { makeDataDir } from "./fixture.ts";
+
+const graph = createGraphReader(makeDataDir()).read();
+const search = createSearch(graph.propositions);
+
+test("clean strips embedded images, collapses whitespace and truncates", () => {
+	assert.equal(clean("see data:image/png;base64,QUJD== here"), "see [image] here");
+	assert.equal(clean("a\n\n  b"), "a b");
+	assert.equal(clean("x".repeat(50), 10), `${"x".repeat(9)}…`);
+});
+
+test("a proposition line names where it was learned", () => {
+	assert.match(propositionLine(graph, graph.byId.get("n_race")!), /^\[n_race\] Vaccines pre-win the race: .* \(taught in "how vaccines work", 2026-11-03\)$/);
+	assert.match(propositionLine(graph, graph.byId.get("n_lb")!), /practiced in "System Design", 2026-11-04/);
+	assert.match(propositionLine(graph, graph.byId.get("n_antibody")!), /read in note "Biology fundamentals", 2026-11-05/);
+});
+
+test("search results include one step of chains and the graph's freshness", () => {
+	const hit = search("clonal expansion weeks")[0]!;
+	assert.equal(hit.proposition.id, "n_clone");
+	const text = renderSearch(graph, "clonal expansion weeks", [hit], 1);
+	assert.match(text, /^1 of 1 matching propositions/);
+	assert.match(text, /derives from: \[n_bind\]/);
+	assert.match(text, /leads to: \[n_race\]/);
+	assert.match(text, /Knowledge graph last changed /);
+});
+
+test("no hits says the topic is new to the user", () => {
+	assert.match(renderSearch(graph, "quantum", [], 0), /^No propositions .* Treat this topic as new/);
+});
+
+test("fit drops the lowest-ranked blocks and says how many", () => {
+	const blocks = Array.from({ length: 50 }, (_, i) => `${i} ${"y".repeat(100)}`);
+	const text = fit("header", blocks, "footer", 1000);
+	assert.ok(text.length <= 1000);
+	assert.match(text, /\(\d+ lower-ranked results omitted to stay within size limits\)\nfooter$/);
+	assert.ok(text.includes("\n0 "));
+});
+
+test("concept and overview renderings", () => {
+	const concepts = renderConcepts(graph, checkConcepts(search, ["antibodies", "quantum"]));
+	assert.match(concepts, /^1 of 2 concepts found/);
+	assert.match(concepts, /NOT FOUND "quantum"/);
+	assert.match(concepts, /not that they mastered it/);
+	const overview = renderOverview(graph, topics(graph));
+	assert.match(overview, /6 propositions and 2 reasoning chains, from 2 tutoring sessions and 1 imported notes/);
+	assert.match(overview, /- session "how vaccines work" \(2026-11-03\): 3/);
+});
+
+test("client config quotes paths with spaces for the shell and keeps JSON exact", () => {
+	assert.equal(shellQuote("/a/b.mjs"), "/a/b.mjs");
+	assert.equal(shellQuote("/Users/x/Application Support/it's"), `'/Users/x/Application Support/it'\\''s'`);
+	const cfg = clientConfig("/p/Application Support/mcp-server.mjs", "/d/data");
+	assert.equal(cfg.claudeCommand, `claude mcp add --scope user learnharness-knowledge -- node '/p/Application Support/mcp-server.mjs' --data /d/data`);
+	assert.deepEqual(JSON.parse(cfg.mcpServersJson), { mcpServers: { "learnharness-knowledge": { command: "node", args: ["/p/Application Support/mcp-server.mjs", "--data", "/d/data"] } } });
+});

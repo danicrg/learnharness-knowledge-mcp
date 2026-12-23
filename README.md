@@ -1,0 +1,53 @@
+# Knowledge MCP
+
+A [LearnHarness](https://github.com/amosblomqvist/learnharness) community plugin that lets Claude Code, Claude Desktop, pi and other [MCP](https://modelcontextprotocol.io) clients read your LearnHarness knowledge graph, so their explanations build on what you already know.
+
+It is strictly read-only. The bundled MCP server reads the graph files LearnHarness already keeps in its data folder and writes nothing, anywhere. It runs over stdio, so it opens no network port, and it works while the app is closed.
+
+## What the assistant gets
+
+| Tool | What it does |
+| --- | --- |
+| `search_knowledge(query, limit)` | Ranked propositions about a topic (BM25 over names, statements and other phrasings), each with where you learned it, plus one step of reasoning chains |
+| `get_propositions(ids, depth)` | Full records for proposition ids, with propositions linked within 0 to 2 chain steps |
+| `check_concepts(concepts)` | For each prerequisite phrase, the matching propositions or NOT FOUND |
+| `knowledge_overview()` | Totals and the sessions and notes your graph was built from |
+
+The server also sends instructions asking the assistant to look up your knowledge before explaining a technical concept, to build on what you hold, and to say which prerequisites it did not find. A match means you met an idea, not that you mastered it: LearnHarness's graph records exposure, not understanding.
+
+Every result is capped at about 12,000 characters and states when the graph last changed.
+
+## Install
+
+1. In LearnHarness 0.9.3 or later, install the plugin (Settings → Plugins) and enable it.
+2. Open its settings page. It shows how many propositions it can see and the exact command for your machine.
+3. Copy the command into your client. For Claude Code:
+
+   ```sh
+   claude mcp add --scope user learnharness-knowledge -- node "<plugins>/knowledge-mcp/dist/mcp-server.mjs" --data "<LearnHarness data folder>"
+   ```
+
+   For Claude Desktop, pi and others, merge the `mcpServers` block from the settings page into the client's config.
+
+The server needs Node.js 20 or later on your PATH. Without `--data` it uses `LH_DATA_DIR`, then the desktop app's default data folder.
+
+## Prior art
+
+[LearnHarness PR #1215](https://github.com/amosblomqvist/learnharness/pull/1215) proposes a broader read-only MCP server in the app itself (sessions, results, sources and graph, with stdio and loopback HTTP). This plugin is narrower and works today without an app change: it focuses on tailoring explanations, with ranked search, chain context, a prerequisite check and assistant instructions. See NOTICE.md for code adapted from LearnHarness and from that PR.
+
+## Development
+
+```sh
+npm install
+npm run sdk          # type-only plugin API from a LearnHarness checkout (LH_CHECKOUT, default ../learnharness)
+npm run typecheck
+npm test             # ledger reading, retrieval, formatting, read-only guarantee
+npm run test:mcp     # builds, then drives dist/mcp-server.mjs with the official MCP client over stdio
+npm run install:local -- "<LearnHarness data folder>/plugins"
+```
+
+LearnHarness has no plugin hot reload: restart the app after reinstalling.
+
+## License
+
+AGPL-3.0-only. See LICENSE and NOTICE.md.

@@ -1,0 +1,13 @@
+.lh-knowledge-mcp { display: flex; flex-direction: column; gap: .75rem; min-width: 0; color: var(--foreground); }
+.lh-knowledge-mcp-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.lh-knowledge-mcp-head h4 { margin: 0; font-size: .875rem; font-weight: 600; }
+.lh-knowledge-mcp-status { margin: 0; font-size: .875rem; }
+.lh-knowledge-mcp-error { color: var(--destructive); }
+.lh-knowledge-mcp-hint { margin: 0; font-size: .8125rem; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.lh-knowledge-mcp-block { display: flex; flex-direction: column; gap: .375rem; }
+.lh-knowledge-mcp-code {
+  margin: 0; padding: .5rem .625rem; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+  font-family: var(--font-mono); font-size: .75rem; line-height: 1.5;
+  background: var(--muted, var(--card)); border: 1px solid var(--border); border-radius: .375rem;
+  user-select: text;
+}
