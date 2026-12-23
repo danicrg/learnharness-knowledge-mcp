@@ -4,7 +4,7 @@ import { clientConfig, shellQuote } from "../src/contract.ts";
 import { clean, fit, propositionLine, renderConcepts, renderOverview, renderSearch } from "../src/format.ts";
 import { createGraphReader } from "../src/graph-files.ts";
 import { checkConcepts, createSearch, topics } from "../src/search.ts";
-import { makeDataDir } from "./fixture.ts";
+import { makeDataDir, node, pt } from "./fixture.ts";
 
 const graph = createGraphReader(makeDataDir()).read();
 const search = createSearch(graph.propositions);
@@ -19,6 +19,17 @@ test("a proposition line names where it was learned", () => {
 	assert.match(propositionLine(graph, graph.byId.get("n_race")!), /^\[n_race\] Vaccines pre-win the race: .* \(taught in "how vaccines work", 2026-11-03\)$/);
 	assert.match(propositionLine(graph, graph.byId.get("n_lb")!), /practiced in "System Design", 2026-11-04/);
 	assert.match(propositionLine(graph, graph.byId.get("n_antibody")!), /read in note "Biology fundamentals", 2026-11-05/);
+});
+
+test("identical source labels are listed once", () => {
+	const dir = makeDataDir({
+		nodeLines: [node("n_dup", "Dup", "Imported twice", [pt("src_a"), pt("src_b")])],
+		chainLines: [],
+		sources: { src_a: { id: "src_a", filePath: "/a.md", importedAt: "2026-11-03T00:00:00Z" }, src_b: { id: "src_b", filePath: "/b.md", importedAt: "2026-11-03T09:00:00Z" } },
+		organization: { placements: { src_a: { name: "Biology fundamentals" }, src_b: { name: "Biology fundamentals" } } },
+	});
+	const g = createGraphReader(dir).read();
+	assert.match(propositionLine(g, g.byId.get("n_dup")!), /\(read in note "Biology fundamentals", 2026-11-03\)$/);
 });
 
 test("search results include one step of chains and the graph's freshness", () => {

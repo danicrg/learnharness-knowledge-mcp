@@ -17,6 +17,10 @@ The server also sends instructions asking the assistant to look up your knowledg
 
 Every result is capped at about 12,000 characters and states when the graph last changed.
 
+Matching is lexical (BM25 with simple plural folding), so a concept can match a proposition that only shares its words, such as "memory cells" matching a statement about a cell's epigenetic "memory". The results show each statement so the assistant can judge, and in testing it did.
+
+In headless `claude -p` runs, set `MCP_CONNECTION_NONBLOCKING=0` so Claude Code waits for the server before the first turn; without it the first turn can start before the tools are connected. Interactive sessions are not affected.
+
 ## Install
 
 1. In LearnHarness 0.9.3 or later, install the plugin (Settings → Plugins) and enable it.
