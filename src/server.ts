@@ -10,10 +10,12 @@ export const SERVER_NAME = "learnharness-knowledge";
 export const SERVER_VERSION = "0.1.0";
 
 export const INSTRUCTIONS = [
-	"This server holds the user's personal knowledge graph from LearnHarness: propositions they were taught in tutoring sessions or read in imported notes, and the reasoning chains between them.",
-	"Before explaining a technical concept, call search_knowledge, or check_concepts for the prerequisites you plan to rely on.",
-	"Build the explanation on propositions they already hold, reuse their names for those ideas, keep familiar ground brief, and say which prerequisites you did not find.",
-	"A match means they met the idea, not that they mastered it.",
+	"This server holds the user's personal knowledge graph from LearnHarness: the ideas they have already learned, from tutoring sessions and their own notes, and the reasoning chains that connect them.",
+	"Use it for almost every answer that explains, compares, teaches or reasons about how or why something works, in any field: medicine and pharmacology, biology, chemistry, physics, food and cooking, engineering, networking, software, math, economics, history.",
+	"Before writing such an answer, call search_knowledge with the topic, or check_concepts with the ideas your answer will rely on. Lookups take milliseconds and the results are small.",
+	"Then build on what the user already knows: connect new material to their propositions by name, keep familiar ground brief, and say which needed ideas were not found so you explain those from scratch.",
+	"Skip the lookup only when nothing is being explained, such as small talk, editing a file or running a command.",
+	"A match means the user met the idea, not that they mastered it.",
 ].join(" ");
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
@@ -49,7 +51,7 @@ export function createKnowledgeServer({ dataDir, log = () => {} }: KnowledgeServ
 
 	server.registerTool("search_knowledge", {
 		title: "Search the user's knowledge",
-		description: "Search the user's LearnHarness knowledge graph for propositions about a topic. Returns ranked propositions with where the user learned each, plus one step of reasoning chains (what each derives from, what follows from it). Use before explaining a technical topic.",
+		description: "Look up what the user already knows about a topic, in any field. Call this before explaining, comparing or teaching anything. Returns the user's ranked propositions with where they learned each, plus one step of reasoning chains (what each derives from, what follows from it).",
 		inputSchema: {
 			query: z.string().min(1).max(500).describe("Topic or question, in plain words"),
 			limit: z.number().int().min(1).max(25).default(8).describe("Results to return (default 8, at most 25)"),
@@ -80,7 +82,7 @@ export function createKnowledgeServer({ dataDir, log = () => {} }: KnowledgeServ
 
 	server.registerTool("check_concepts", {
 		title: "Check which concepts the user knows",
-		description: "Check which of several concepts or prerequisites appear in the user's knowledge graph. For each short phrase, returns the best matching propositions or NOT FOUND. Use to decide what to explain from scratch.",
+		description: "Check which ideas your answer will rely on the user already knows, in any field. For each short phrase, returns the best matching propositions (the best one with its reasoning links) or NOT FOUND. Use to decide what to explain from scratch.",
 		inputSchema: {
 			concepts: z.array(z.string().min(1).max(200)).min(1).max(20).describe("Short concept phrases, e.g. [\"eigenvalues\", \"gradient descent\"]"),
 		},
@@ -92,7 +94,7 @@ export function createKnowledgeServer({ dataDir, log = () => {} }: KnowledgeServ
 
 	server.registerTool("knowledge_overview", {
 		title: "Overview of the user's knowledge",
-		description: "Summarize the user's knowledge graph: totals and the topics (tutoring sessions and imported notes) it was built from, with proposition counts.",
+		description: "Map of the user's knowledge graph: totals, the most connected ideas, and each topic with its central ideas. Use to see what the user knows overall.",
 		inputSchema: {},
 		annotations: READ_ONLY,
 	}, () => respond("knowledge_overview", () => {

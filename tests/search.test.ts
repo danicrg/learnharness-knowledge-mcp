@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createGraphReader } from "../src/graph-files.ts";
-import { checkConcepts, chainIndex, createSearch, expand, fold, topics, words } from "../src/search.ts";
+import { checkConcepts, chainIndex, createSearch, crossTopicChains, degrees, expand, fold, topics, words } from "../src/search.ts";
 import { makeDataDir, node } from "./fixture.ts";
 
 const graph = createGraphReader(makeDataDir()).read();
@@ -66,4 +66,12 @@ test("topics count propositions per source, largest first", () => {
 		["System Design", "session", 2],
 		["Biology fundamentals", "note", 1],
 	]);
+});
+
+test("degrees count chain links; central ideas and cross-topic chains", () => {
+	assert.deepEqual(Object.fromEntries(degrees(graph)), { n_clone: 2, n_race: 1, n_bind: 1 });
+	assert.deepEqual(topics(graph)[0]!.central, [{ id: "n_clone", links: 2 }, { id: "n_bind", links: 1 }, { id: "n_race", links: 1 }]);
+	assert.equal(crossTopicChains(graph), 0);
+	const g = createGraphReader(makeDataDir({ chainLines: [{ id: "c_x", premises: ["n_lb"], conclusion: "n_race", createdAt: "2026-11-03T00:00:00Z", provenance: [] }] })).read();
+	assert.equal(crossTopicChains(g), 1);
 });

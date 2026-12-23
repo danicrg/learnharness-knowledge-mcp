@@ -4,7 +4,8 @@
  * The BM25 index is adapted from LearnHarness `createPropositionCandidateSearch`
  * (src/core/proposition-candidates.ts, AGPL-3.0-only): same tokenizer, stop words,
  * k1 = 1.2, b = 0.75, and per-phrasing scoring so aliases never inflate a score.
- * It is changed to take a free-text query, to report which query words matched, and to
+ * It is changed to take a free-text query, to report which query words matched, to count
+ * the name twice (a simple field weight), and to
  * fold simple English plurals ("antibodies" finds "antibody"), since assistants phrase
  * concepts freely. The host avoids stemming because it matches the graph against itself.
  */
@@ -54,8 +55,9 @@ export function createSearch(propositions: readonly Proposition[]): Search {
 	const indexed = propositions.map((p) => ({
 		p,
 		texts: [
-			indexText(`${p.name} ${p.statement}`),
-			...[...new Set(p.aliases)].filter((a) => a !== p.statement).map((a) => indexText(`${p.name} ${a}`, a)),
+			// The name counts twice: a proposition named for the query should beat one that mentions it.
+			indexText(`${p.name} ${p.name} ${p.statement}`),
+			...[...new Set(p.aliases)].filter((a) => a !== p.statement).map((a) => indexText(`${p.name} ${p.name} ${a}`, a)),
 		],
 	}));
 	const frequency = new Map<string, number>();
@@ -187,18 +189,36 @@ export interface Topic {
 	title: string;
 	date?: string;
 	propositions: number;
+	/** The topic's most connected propositions, most links first. */
+	central: Array<{ id: string; links: number }>;
+}
+
+/** Chain links touching each proposition (as premise or conclusion). */
+export function degrees(graph: KnowledgeGraph): Map<string, number> {
+	const d = new Map<string, number>();
+	for (const c of graph.chains) for (const id of new Set([...c.premises, c.conclusion])) d.set(id, (d.get(id) ?? 0) + 1);
+	return d;
+}
+
+/** Chains whose propositions were learned in more than one source: ideas the user connected across topics. */
+export function crossTopicChains(graph: KnowledgeGraph): number {
+	const first = (id: string) => graph.byId.get(id)?.provenance[0]?.chatId;
+	return graph.chains.filter((c) => new Set([...c.premises, c.conclusion].map(first)).size > 1).length;
 }
 
 /** One topic per session or note that contributed propositions, largest first. */
-export function topics(graph: KnowledgeGraph): Topic[] {
-	const counts = new Map<string, number>();
+export function topics(graph: KnowledgeGraph, centralPerTopic = 3): Topic[] {
+	const members = new Map<string, string[]>();
 	for (const p of graph.propositions) {
-		for (const id of new Set(p.provenance.map((pt) => pt.chatId))) counts.set(id, (counts.get(id) ?? 0) + 1);
+		for (const id of new Set(p.provenance.map((pt) => pt.chatId))) (members.get(id) ?? members.set(id, []).get(id)!).push(p.id);
 	}
+	const degree = degrees(graph);
 	const out: Topic[] = [];
-	for (const [id, n] of counts) {
+	for (const [id, ids] of members) {
 		const source = graph.sources.get(id);
-		out.push({ id, kind: source?.kind ?? "unknown", title: source?.title ?? "a deleted session or note", date: source?.date, propositions: n });
+		const central = ids.map((pid) => ({ id: pid, links: degree.get(pid) ?? 0 })).filter((x) => x.links > 0)
+			.sort((a, b) => b.links - a.links || (a.id < b.id ? -1 : 1)).slice(0, centralPerTopic);
+		out.push({ id, kind: source?.kind ?? "unknown", title: source?.title ?? "a deleted session or note", date: source?.date, propositions: ids.length, central });
 	}
 	return out.sort((a, b) => b.propositions - a.propositions || a.title.localeCompare(b.title));
 }

@@ -32,7 +32,7 @@ test("stdio: initialize, list, call every tool, and leave the data folder untouc
 	await client.connect(transport);
 	try {
 		assert.equal(client.getServerVersion()?.name, "learnharness-knowledge");
-		assert.match(client.getInstructions() ?? "", /Before explaining a technical concept/);
+		assert.match(client.getInstructions() ?? "", /Before writing such an answer/);
 		const { tools } = await client.listTools();
 		assert.equal(tools.length, 4);
 		const calls: Array<[string, Record<string, unknown>, RegExp]> = [

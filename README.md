@@ -55,3 +55,9 @@ LearnHarness has no plugin hot reload: restart the app after reinstalling.
 ## License
 
 AGPL-3.0-only. See LICENSE and NOTICE.md.
+
+## Benchmarks
+
+`npx tsx scripts/bench.ts --data <data folder> --calls <calls.json>` spawns the built server over stdio, times each call and breaks each result down into proposition text, reasoning-chain lines and source labels. It reads only and makes no model calls. On a graph of 386 propositions and 185 chains (Apple Silicon laptop): start-up and handshake take about 58 ms, the first call (load and index) about 26 ms, and later calls about 2 ms. A search result is about 1,000 to 1,300 tokens, of which 47 to 69% is proposition text, 18 to 37% chain links and 9 to 14% source labels.
+
+In a with/without check on seven everyday questions across pharmacology, food science, networking, machine learning and biology, Claude Code looked the user up on 7 of 7 with the current instructions (3 of 7 with an earlier, "technical concept" wording) and grounded every "you already know" reference in a returned proposition.

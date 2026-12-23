@@ -1,6 +1,6 @@
 /** Renders tool results as compact text for a model. Pure. */
 import type { KnowledgeGraph, Proposition } from "./graph-files.ts";
-import { chainIndex, type ConceptResult, type SearchHit, type Topic } from "./search.ts";
+import { chainIndex, crossTopicChains, degrees, type ConceptResult, type SearchHit, type Topic } from "./search.ts";
 
 export const MAX_CHARS = 12_000;
 const IMAGE_DATA = /data:image\/[^;\s]+;base64,[A-Za-z0-9+/=]+/g;
@@ -86,16 +86,29 @@ export function renderPropositions(graph: KnowledgeGraph, found: Proposition[], 
 
 export function renderConcepts(graph: KnowledgeGraph, results: ConceptResult[]): string {
 	const found = results.filter((r) => r.found).length;
+	// The best match carries its reasoning links, so the assistant sees how the idea connects.
 	const blocks = results.map((r) => r.found
-		? [`FOUND "${clean(r.concept, 120)}":`, ...r.matches.map((m) => `  ${propositionLine(graph, m.proposition)}`)].join("\n")
+		? [`FOUND "${clean(r.concept, 120)}":`, ...r.matches.flatMap((m, i) => [`  ${propositionLine(graph, m.proposition)}`, ...(i === 0 ? chainLines(graph, m.proposition.id, 2) : [])])].join("\n")
 		: `NOT FOUND "${clean(r.concept, 120)}": nothing in the graph covers this; explain it from scratch if you rely on it.`);
 	return fit(`${found} of ${results.length} concepts found in the user's knowledge graph.`, blocks, `A match means the user met the idea, not that they mastered it. ${freshness(graph)}`, MAX_CHARS, "concepts");
 }
 
+export const OVERVIEW_HUBS = 12;
+
 export function renderOverview(graph: KnowledgeGraph, list: Topic[]): string {
 	const sessions = list.filter((t) => t.kind === "session").length;
 	const notes = list.filter((t) => t.kind === "note").length;
-	const header = `The user's knowledge graph: ${graph.propositions.length} propositions and ${graph.chains.length} reasoning chains, from ${sessions} tutoring sessions and ${notes} imported notes.\nTopics (propositions per source, largest first):`;
-	const blocks = list.map((t) => `- ${t.kind === "note" ? "note" : t.kind === "session" ? "session" : "other"} "${clean(t.title, 120)}"${day(t.date) ? ` (${day(t.date)})` : ""}: ${t.propositions}`);
-	return fit(header, blocks, freshness(graph), MAX_CHARS, "topics");
+	const degree = degrees(graph);
+	const hubs = [...degree].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, OVERVIEW_HUBS);
+	const header = [
+		`The user's knowledge graph: ${graph.propositions.length} propositions and ${graph.chains.length} reasoning chains (${crossTopicChains(graph)} of them link ideas from different topics), learned in ${sessions} tutoring sessions and ${notes} imported notes.`,
+		`Most connected ideas:`,
+		...hubs.map(([id, n]) => `- [${id}] ${clean(graph.byId.get(id)?.name ?? id, 100)} (${n} links)`),
+		`Topics, with each one's central ideas:`,
+	].join("\n");
+	const blocks = list.map((t) => {
+		const label = `- ${t.kind === "note" ? "note" : t.kind === "session" ? "session" : "other"} "${clean(t.title, 100)}"${day(t.date) ? ` (${day(t.date)})` : ""}: ${t.propositions} propositions`;
+		return t.central.length ? `${label}; central: ${t.central.map((c) => `[${c.id}] ${clean(graph.byId.get(c.id)?.name ?? c.id, 70)}`).join("; ")}` : label;
+	});
+	return fit(header, blocks, `Use search_knowledge or get_propositions for details. ${freshness(graph)}`, MAX_CHARS, "topics");
 }

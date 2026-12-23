@@ -58,10 +58,14 @@ test("concept and overview renderings", () => {
 	const concepts = renderConcepts(graph, checkConcepts(search, ["antibodies", "quantum"]));
 	assert.match(concepts, /^1 of 2 concepts found/);
 	assert.match(concepts, /NOT FOUND "quantum"/);
+	const linked = renderConcepts(graph, checkConcepts(search, ["clonal expansion"]));
+	assert.match(linked, /derives from: \[n_bind\][\s\S]*leads to: \[n_race\]/);
 	assert.match(concepts, /not that they mastered it/);
 	const overview = renderOverview(graph, topics(graph));
-	assert.match(overview, /6 propositions and 2 reasoning chains, from 2 tutoring sessions and 1 imported notes/);
-	assert.match(overview, /- session "how vaccines work" \(2026-11-03\): 3/);
+	assert.match(overview, /6 propositions and 2 reasoning chains \(0 of them link ideas from different topics\), learned in 2 tutoring sessions and 1 imported notes/);
+	assert.match(overview, /Most connected ideas:\n- \[n_clone\] Clonal expansion takes one to two weeks \(2 links\)/);
+	assert.match(overview, /- session "how vaccines work" \(2026-11-03\): 3 propositions; central: \[n_clone\] Clonal expansion/);
+	assert.match(overview, /- session "System Design" \(2026-11-04\): 2 propositions\n/);
 });
 
 test("client config quotes paths with spaces for the shell and keeps JSON exact", () => {
