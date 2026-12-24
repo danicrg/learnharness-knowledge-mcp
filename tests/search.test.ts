@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createGraphReader } from "../src/graph-files.ts";
-import { checkConcepts, chainIndex, createSearch, crossTopicChains, degrees, expand, fold, queryWords, topics, words } from "../src/search.ts";
+import { checkConcepts, chainIndex, createGraphSearch, createSearch, crossTopicChains, degrees, expand, fold, queryWords, SEARCH_COVERAGE_FLOOR, sourceTitles, tiers, topics, words } from "../src/search.ts";
+import { renderWeak } from "../src/format.ts";
+import { pt } from "./fixture.ts";
 import { makeDataDir, node } from "./fixture.ts";
 
 const graph = createGraphReader(makeDataDir()).read();
@@ -91,4 +93,64 @@ test("an unfamiliar topic sharing one incidental word returns nothing", () => {
 	assert.deepEqual(search("mortgage amortization payment requests"), []);
 	// Two of four words overlap: kept.
 	assert.deepEqual(search("load balancer mortgage amortization").map((h) => h.proposition.id), ["n_lb"]);
+});
+
+test("a session's title words count toward its cards' coverage", () => {
+	const wifi = { chat_wifi: { id: "chat_wifi", title: "How does wifi work", createdAt: "2026-11-03T00:00:00Z", updatedAt: "2026-11-03T00:00:00Z", messages: [] } };
+	const g = createGraphReader(makeDataDir({ chats: wifi, nodeLines: [node("n_ap", "Wireless access point", "An access point bridges radio clients onto the wired LAN.", [pt("chat_wifi")])] })).read();
+	assert.deepEqual(sourceTitles(g)(g.byId.get("n_ap")!), ["How does wifi work"]);
+	// Without titles "wifi" is in no card; with them, the card covers 2 of 2 topic words.
+	assert.deepEqual(createSearch(g.propositions)("wifi router"), []);
+	const hit = createGraphSearch(g, SEARCH_COVERAGE_FLOOR)("wifi access")[0]!;
+	assert.equal(hit.proposition.id, "n_ap");
+	assert.deepEqual(hit.matched.sort(), ["access", "wifi"]);
+	// A title alone never matches: the card's own text must match a query word too.
+	assert.deepEqual(createGraphSearch(g)("wifi"), []);
+	// Title words add coverage, not score: the card that names wifi itself ranks first.
+	const both = createGraphSearch(createGraphReader(makeDataDir({ chats: wifi, nodeLines: [
+		node("n_ap", "Wireless access point", "Bridges radio clients.", [pt("chat_wifi")]),
+		node("n_ssid", "Wifi network names", "A wifi network is named by its SSID.", [pt("chat_wifi")]),
+	] })).read());
+	assert.equal(both("wifi")[0]!.proposition.id, "n_ssid");
+});
+
+test("-ing and -ed fold onto base words the graph uses, and nothing else", () => {
+	const props = [node("n_net", "Hierarchical network", "Routers encode a network as a tree."), node("n_str", "Strings", "A string of beads.")];
+	const s = createSearch(props, { inflections: true });
+	assert.equal(s("networking")[0]?.proposition.id, "n_net");
+	assert.equal(s("encoded")[0]?.proposition.id, "n_net"); // "-ed" to the "-e" base
+	assert.equal(s("string")[0]?.proposition.id, "n_str"); // never "str"
+	assert.deepEqual(createSearch(props)("networking"), []);
+});
+
+test("hyphenated compounds also match written joined", () => {
+	const props = [node("n_wifi", "Shared radio medium", "Wi-Fi clients share one radio channel.")];
+	assert.equal(createSearch(props, { compounds: true })("wifi")[0]?.proposition.id, "n_wifi");
+	assert.equal(createSearch(props, { compounds: true })("Wi-Fi channel")[0]?.coverage, 1);
+	assert.deepEqual(createSearch(props)("wifi"), []);
+});
+
+test("with no strong match, a few weak matches are shown and labeled as possibly unrelated", () => {
+	const s = createGraphSearch(graph);
+	const { strong, weak } = tiers(s("mortgage amortization payment requests"));
+	assert.equal(strong.length, 0);
+	assert.deepEqual(weak.map((h) => h.proposition.id), ["n_lb"]);
+	const text = renderWeak(graph, "mortgage amortization payment requests", weak);
+	assert.match(text, /^No strong match for "mortgage amortization payment requests"[\s\S]*treat the topic as new[\s\S]*\[n_lb\][\s\S]*shares only: request/);
+	assert.match(renderWeak(graph, "quantum chromodynamics", []), /^No propositions in the user's knowledge graph match/);
+});
+
+test("leftover plurals and -ism fold onto words the graph uses", () => {
+	const props = [node("n_s", "SSRI", "An SSRI blocks reuptake."), node("n_p", "Tensor parallel", "Split each microbatch across parallel GPUs.")];
+	const s = createSearch(props, { inflections: true, compounds: true });
+	assert.equal(s("SSRIs")[0]?.proposition.id, "n_s");
+	assert.equal(s("parallelism")[0]?.proposition.id, "n_p");
+	assert.equal(s("micro-batches")[0]?.proposition.id, "n_p");
+	assert.deepEqual(words("Newton's law"), ["newton", "law"]);
+});
+
+test("a long padded query keeps cards that match two of its words", () => {
+	const s = createSearch([node("n_x", "Lactic fermentation", "Bacteria make lactic acid.")]);
+	// 2 of 6 topic words is under the coverage floor, but two matched words make it strong.
+	assert.equal(tiers(s("sourdough starter lactic bacteria crumb crust")).strong.length, 1);
 });

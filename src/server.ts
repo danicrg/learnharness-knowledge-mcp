@@ -3,18 +3,18 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { createGraphReader, GraphReadError, type KnowledgeGraph } from "./graph-files.ts";
-import { renderConcepts, renderOverview, renderPropositions, renderSearch } from "./format.ts";
-import { checkConcepts, createSearch, expand, topics, type Search } from "./search.ts";
+import { renderConcepts, renderOverview, renderPropositions, renderSearch, renderWeak } from "./format.ts";
+import { checkConcepts, createGraphSearch, expand, tiers, topics, WEAK_MATCHES, type Search } from "./search.ts";
 
 export const SERVER_NAME = "learnharness-knowledge";
 export const SERVER_VERSION = "0.1.0";
 
 export const INSTRUCTIONS = [
-	"Before almost any answer that explains, compares or teaches something, look up what the user already knows here and build on it.",
-	"This server holds the user's personal knowledge graph from LearnHarness: the ideas they have already learned, from tutoring sessions and their own notes, and the reasoning chains that connect them.",
-	"Use it for every answer that explains, compares, teaches or reasons about how or why something works, in any field: medicine and pharmacology, biology, chemistry, physics, food and cooking, engineering, networking, software, math, economics, history.",
-	"Before writing such an answer, call search_knowledge with the topic, or check_concepts with the ideas your answer will rely on. Lookups take milliseconds and the results are small.",
-	"Then build on what the user already knows: connect new material to their propositions by name, keep familiar ground brief, and say which needed ideas were not found so you explain those from scratch.",
+	"This server holds the user's personal knowledge graph from LearnHarness, the ideas they have already learned; look it up before almost every answer that explains how or why something works, in any field, including health, practical and everyday questions.",
+	"The graph comes from their tutoring sessions and their own notes, with the reasoning chains that connect the ideas. Fields include medicine and pharmacology, biology, chemistry, physics, food and cooking, engineering, networking, software, math, economics and history.",
+	"Before writing such an answer, call search_knowledge with the topic (one short query per part, such as each side of a comparison), and check_concepts with the underlying mechanisms your answer will rely on; the user may know those from another field. Lookups take milliseconds and the results are small.",
+	"Then build on what the user already knows: connect new material to their propositions by name and keep familiar ground brief.",
+	"Say an idea is new to them only when check_concepts reports it NOT FOUND; a search that did not return a card does not show they lack it.",
 	"Skip the lookup only when nothing is being explained, such as small talk, editing a file or running a command.",
 	"A match means the user met the idea, not that they mastered it.",
 ].join(" ");
@@ -33,7 +33,7 @@ export function createKnowledgeServer({ dataDir, log = () => {} }: KnowledgeServ
 	let searchFor: { graph: KnowledgeGraph; search: Search } | null = null;
 	const current = () => {
 		const graph = reader.read();
-		if (searchFor?.graph !== graph) searchFor = { graph, search: createSearch(graph.propositions) };
+		if (searchFor?.graph !== graph) searchFor = { graph, search: createGraphSearch(graph) }; // floors are applied per tool
 		return searchFor;
 	};
 
@@ -54,14 +54,17 @@ export function createKnowledgeServer({ dataDir, log = () => {} }: KnowledgeServ
 		title: "Search the user's knowledge",
 		description: "Look up what the user already knows about a topic, in any field. Call this before explaining, comparing or teaching anything. Returns the user's ranked propositions with where they learned each, plus one step of reasoning chains (what each derives from, what follows from it).",
 		inputSchema: {
-			query: z.string().min(1).max(500).describe("Topic or question, in plain words"),
+			query: z.string().min(1).max(500).describe("A short topic phrase naming the thing and its field, e.g. \"wifi networking\" or \"vaccine immunity\". For a comparison, search each side separately. Do not pad it with terms from the answer you plan to write; extra words weaken matches."),
 			limit: z.number().int().min(1).max(25).default(8).describe("Results to return (default 8, at most 25)"),
 		},
 		annotations: READ_ONLY,
 	}, ({ query, limit }) => respond("search_knowledge", () => {
 		const { graph, search } = current();
-		const hits = search(query);
-		return renderSearch(graph, query, hits.slice(0, limit), hits.length);
+		const { strong, weak } = tiers(search(query));
+		const unknown = search.unknownWords(query);
+		return strong.length
+			? renderSearch(graph, query, strong.slice(0, limit), strong.length, unknown)
+			: renderWeak(graph, query, weak.slice(0, WEAK_MATCHES), unknown);
 	}));
 
 	server.registerTool("get_propositions", {

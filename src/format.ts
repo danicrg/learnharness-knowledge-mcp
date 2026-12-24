@@ -69,12 +69,27 @@ export function freshness(graph: KnowledgeGraph): string {
 	return graph.lastChange ? `Knowledge graph last changed ${graph.lastChange}.` : "No knowledge graph yet.";
 }
 
-export function renderSearch(graph: KnowledgeGraph, query: string, hits: SearchHit[], total: number): string {
+/** "Not in the graph: x, y." for query words no card uses, so the assistant can retry in other words. */
+function unknownNote(unknown: readonly string[]): string {
+	return unknown.length ? ` Words found in no card: ${unknown.slice(0, 10).join(", ")}.` : "";
+}
+
+export function renderSearch(graph: KnowledgeGraph, query: string, hits: SearchHit[], total: number, unknown: readonly string[] = []): string {
 	if (hits.length === 0) {
-		return `No propositions in the user's knowledge graph match "${clean(query, 200)}". Treat this topic as new to them, or try other words.\n${freshness(graph)}`;
+		return `No propositions in the user's knowledge graph match "${clean(query, 200)}".${unknownNote(unknown)} If the topic rests on general mechanisms (for example a feedback loop or an enzyme), try check_concepts with those; otherwise treat the topic as new to them.\n${freshness(graph)}`;
 	}
 	const blocks = hits.map((h, i) => [`${i + 1}. ${propositionLine(graph, h.proposition)}`, ...chainLines(graph, h.proposition.id)].join("\n"));
-	return fit(`${hits.length} of ${total} matching propositions for "${clean(query, 200)}":`, blocks, freshness(graph));
+	return fit(`${hits.length} of ${total} matching propositions for "${clean(query, 200)}":${unknownNote(unknown)}`, blocks, freshness(graph));
+}
+
+/** No strong match: say the topic looks new, and show the few cards that share a word so the
+ * assistant can judge whether any is genuinely related (one shared word can be either). */
+export function renderWeak(graph: KnowledgeGraph, query: string, weak: SearchHit[], unknown: readonly string[] = []): string {
+	if (weak.length === 0) return renderSearch(graph, query, [], 0, unknown);
+	const blocks = weak.map((h) => `- ${propositionLine(graph, h.proposition)}\n    shares only: ${h.matched.join(", ")}`);
+	return fit(
+		`No strong match for "${clean(query, 200)}" in the user's knowledge graph; treat the topic as new to them.${unknownNote(unknown)} These cards share a word with the query and may be unrelated; build on one only if it is genuinely relevant:`,
+		blocks, freshness(graph));
 }
 
 export function renderPropositions(graph: KnowledgeGraph, found: Proposition[], missing: string[], related: string[], depth: number): string {

@@ -43,7 +43,7 @@ test("search results include one step of chains and the graph's freshness", () =
 });
 
 test("no hits says the topic is new to the user", () => {
-	assert.match(renderSearch(graph, "quantum", [], 0), /^No propositions .* Treat this topic as new/);
+	assert.match(renderSearch(graph, "quantum", [], 0), /^No propositions [\s\S]* treat the topic as new/);
 });
 
 test("fit drops the lowest-ranked blocks and says how many", () => {

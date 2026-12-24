@@ -45,37 +45,114 @@ export function queryWords(text: string): string[] {
 export const SEARCH_COVERAGE_FLOOR = 0.34;
 
 export function words(text: string): string[] {
-	return (text.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !STOP_WORDS.has(w)).map(fold);
-}
-
-interface TextIndex { terms: Map<string, number>; length: number; alias?: string }
-
-function indexText(text: string, alias?: string): TextIndex {
-	const tokens = words(text);
-	const terms = new Map<string, number>();
-	for (const t of tokens) terms.set(t, (terms.get(t) ?? 0) + 1);
-	return { terms, length: tokens.length, alias };
+	// A possessive "'s" is not a word: "Newton's" must not match every card with an "'s" in it.
+	return (text.normalize("NFKC").toLowerCase().replace(/(?<=\p{L})['\u2019]s\b/gu, "").match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !STOP_WORDS.has(w)).map(fold);
 }
 
 export interface SearchHit {
 	proposition: Proposition;
 	score: number;
-	/** Share of the distinct query words found in the best-matching phrasing, 0 to 1. */
+	/** Share of the distinct query words found in the best-matching phrasing (with its source title), 0 to 1. */
 	coverage: number;
 	/** The alias whose own wording matched, when it scored best. */
 	matchedAlias?: string;
+	/** Query topic words found in the best-matching phrasing or its source title. */
+	matched: string[];
 }
 
-export type Search = (query: string) => SearchHit[];
+/** When no hit reaches the coverage floor, search_knowledge shows this many weak hits, labeled. */
+export const WEAK_MATCHES = 3;
 
-export function createSearch(propositions: readonly Proposition[]): Search {
-	const indexed = propositions.map((p) => ({
+/** A hit matching this many distinct topic words is strong however long the query is, so a padded
+ * six-word query does not reject a card that matches two of its words. */
+export const STRONG_WORDS = 2;
+
+/** Strong hits match at least STRONG_WORDS topic words or SEARCH_COVERAGE_FLOOR of them; the rest are weak. */
+export function isStrong(hit: SearchHit): boolean {
+	return hit.matched.length >= STRONG_WORDS || hit.coverage >= SEARCH_COVERAGE_FLOOR;
+}
+
+export function tiers(hits: readonly SearchHit[]): { strong: SearchHit[]; weak: SearchHit[] } {
+	return { strong: hits.filter(isStrong), weak: hits.filter((h) => !isStrong(h)) };
+}
+
+export type Search = ((query: string) => SearchHit[]) & {
+	/** The query's topic words that appear nowhere in the graph. */
+	unknownWords(query: string): string[];
+};
+
+export interface SearchOptions {
+	/** Drop hits below this coverage (default SEARCH_COVERAGE_FLOOR; 0 keeps every hit). */
+	floor?: number;
+	/** Titles of the sessions or notes a proposition came from. Their words count toward coverage (not
+	 * score), since a session's topic word ("wifi") is often missing from its cards, but only when the
+	 * card's own text matches a query word too, so a title never pulls in a whole session by itself. */
+	titles?: (p: Proposition) => readonly string[];
+	/** Fold "-ing", "-ed", "-ism" and leftover "-s" forms onto a base word the graph already uses
+	 * ("networking" to "network", "SSRIs" to "SSRI"). */
+	inflections?: boolean;
+	/** Also index hyphenated compounds joined ("Wi-Fi" as "wifi"). */
+	compounds?: boolean;
+
+}
+
+const COMPOUND = /[\p{L}\p{N}]+(?:[-\u2010\u2011][\p{L}\p{N}]+)+/gu;
+
+/** Joined forms of the hyphenated compounds in a text, folded like other words. */
+function compounds(text: string): string[] {
+	return (text.normalize("NFKC").toLowerCase().match(COMPOUND) ?? []).map((c) => fold(c.replace(/[-\u2010\u2011]/g, "")));
+}
+
+/** Base forms an "-ing" or "-ed" word may come from, most likely first. */
+export function inflectionBases(w: string): string[] {
+	const out: string[] = [];
+	const add = (stem: string) => {
+		out.push(stem, `${stem}e`);
+		if (stem.length > 2 && stem.at(-1) === stem.at(-2)) out.push(stem.slice(0, -1)); // "mapping" to "map"
+	};
+	if (w.length >= 6 && w.endsWith("ing")) add(w.slice(0, -3));
+	else if (w.length >= 5 && w.endsWith("ed")) add(w.slice(0, -2));
+	else if (w.length >= 7 && w.endsWith("ism")) out.push(w.slice(0, -3)); // "parallelism" to "parallel"
+	else if (w.length >= 4 && w.endsWith("s")) out.push(w.slice(0, -1)); // plurals fold() leaves alone: "ssris", "gpus"
+	else if (/(ch|sh|x|z)e$/.test(w)) out.push(w.slice(0, -1)); // fold() turns "batches" into "batche"
+	return out.filter((b) => b.length >= 3);
+}
+
+export function createSearch(propositions: readonly Proposition[], options: SearchOptions | number = {}): Search {
+	const opts: SearchOptions = typeof options === "number" ? { floor: options } : options;
+	const floor = opts.floor ?? SEARCH_COVERAGE_FLOOR;
+	const tokenize = (text: string) => opts.compounds ? [...words(text), ...compounds(text)] : words(text);
+
+	const raw = propositions.map((p) => ({
 		p,
 		texts: [
 			// The name counts twice: a proposition named for the query should beat one that mentions it.
-			indexText(`${p.name} ${p.name} ${p.statement}`),
-			...[...new Set(p.aliases)].filter((a) => a !== p.statement).map((a) => indexText(`${p.name} ${p.name} ${a}`, a)),
+			{ tokens: tokenize(`${p.name} ${p.name} ${p.statement}`), alias: undefined as string | undefined },
+			...[...new Set(p.aliases)].filter((a) => a !== p.statement).map((a) => ({ tokens: tokenize(`${p.name} ${p.name} ${a}`), alias: a as string | undefined })),
 		],
+		title: opts.titles ? tokenize(opts.titles(p).join(" ")) : [],
+	}));
+
+	// Inflection folding is gated on the graph's own vocabulary, so "string" never becomes "str".
+	const vocabulary = new Set<string>();
+	for (const r of raw) for (const t of [...r.texts.flatMap((x) => x.tokens), ...r.title]) vocabulary.add(t);
+	const canonical = new Map<string, string>();
+	const canon = (w: string): string => {
+		if (!opts.inflections) return w;
+		let c = canonical.get(w);
+		if (c === undefined) canonical.set(w, (c = inflectionBases(w).find((b) => vocabulary.has(b)) ?? w));
+		return c;
+	};
+	const count = (tokens: string[]) => {
+		const terms = new Map<string, number>();
+		for (const t of tokens) terms.set(canon(t), (terms.get(canon(t)) ?? 0) + 1);
+		return terms;
+	};
+
+	const indexed = raw.map((r) => ({
+		p: r.p,
+		texts: r.texts.map((x) => ({ terms: count(x.tokens), length: x.tokens.length, alias: x.alias })),
+		title: new Set(r.title.map(canon)),
 	}));
 	const frequency = new Map<string, number>();
 	let totalLength = 0;
@@ -90,36 +167,68 @@ export function createSearch(propositions: readonly Proposition[]): Search {
 		for (const term of seen) frequency.set(term, (frequency.get(term) ?? 0) + 1);
 	}
 	const averageLength = totalLength / textCount || 1;
+	const idf = (term: string) => {
+		const df = frequency.get(term) ?? 0;
+		return Math.log(1 + (indexed.length - df + 0.5) / (df + 0.5));
+	};
 
-	return (query: string) => {
-		const terms = [...new Set(queryWords(query))];
+	/** Query terms: topic words, with a compound written joined only when the graph knows the joined form. */
+	const queryTerms = (query: string): string[] => {
+		let ws = queryWords(query);
+		if (opts.compounds) {
+			for (const m of query.normalize("NFKC").toLowerCase().match(COMPOUND) ?? []) {
+				const joined = fold(m.replace(/[-\u2010\u2011]/g, ""));
+				if (!vocabulary.has(canon(joined))) continue;
+				const parts = new Set(words(m.replace(/[-\u2010\u2011]/g, " ")));
+				ws = [...ws.filter((w) => !parts.has(w)), joined];
+			}
+		}
+		return [...new Set(ws.map(canon))];
+	};
+
+	const run = (query: string) => {
+		const terms = queryTerms(query);
 		if (terms.length === 0) return [];
 		const hits: SearchHit[] = [];
-		for (const { p, texts } of indexed) {
+		for (const { p, texts, title } of indexed) {
 			let best = 0;
 			let bestCoverage = 0;
 			let matchedAlias: string | undefined;
+			let bestMatched: string[] = [];
 			for (const t of texts) {
 				let score = 0;
-				let matched = 0;
+				const matched: string[] = [];
 				for (const term of terms) {
 					const tf = t.terms.get(term) ?? 0;
-					if (tf === 0) continue;
-					matched++;
-					const df = frequency.get(term)!;
-					const idf = Math.log(1 + (indexed.length - df + 0.5) / (df + 0.5));
-					score += idf * (tf * 2.2) / (tf + 1.2 * (0.25 + 0.75 * t.length / averageLength));
+					if (tf > 0) {
+						matched.push(term);
+						score += idf(term) * (tf * 2.2) / (tf + 1.2 * (0.25 + 0.75 * t.length / averageLength));
+					}
 				}
+				// Title words widen coverage of a card that already matches on its own text.
+				if (score > 0) for (const term of terms) if (!matched.includes(term) && title.has(term)) matched.push(term);
 				if (score > best) {
 					best = score;
-					bestCoverage = matched / terms.length;
-					matchedAlias = t.alias && words(t.alias).some((w) => terms.includes(w)) ? t.alias : undefined;
+					bestCoverage = matched.length / terms.length;
+					bestMatched = matched;
+					matchedAlias = t.alias && words(t.alias).some((w) => terms.includes(canon(w))) ? t.alias : undefined;
 				}
 			}
-			if (best > 0 && bestCoverage >= SEARCH_COVERAGE_FLOOR) hits.push({ proposition: p, score: best, coverage: bestCoverage, matchedAlias });
+			if (best > 0 && (bestCoverage >= floor || bestMatched.length >= STRONG_WORDS)) hits.push({ proposition: p, score: best, coverage: bestCoverage, matchedAlias, matched: bestMatched });
 		}
 		return hits.sort((a, b) => b.score - a.score || (a.proposition.id < b.proposition.id ? -1 : a.proposition.id > b.proposition.id ? 1 : 0));
 	};
+	return Object.assign(run, { unknownWords: (query: string) => queryTerms(query).filter((t) => !vocabulary.has(t)) });
+}
+
+/** Titles of the sessions and notes each proposition came from, for SearchOptions.titles. */
+export function sourceTitles(graph: KnowledgeGraph): (p: Proposition) => string[] {
+	return (p) => [...new Set(p.provenance.map((pt) => pt.chatId))].flatMap((id) => graph.sources.get(id)?.title ?? []);
+}
+
+/** The search the server uses. */
+export function createGraphSearch(graph: KnowledgeGraph, floor = 0): Search {
+	return createSearch(graph.propositions, { floor, titles: sourceTitles(graph), inflections: true, compounds: true });
 }
 
 // ─── Chain neighborhood ──────────────────────────────────────────────────────
