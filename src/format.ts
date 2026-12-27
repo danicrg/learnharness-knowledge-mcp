@@ -22,7 +22,7 @@ export function sourcesLine(graph: KnowledgeGraph, p: Proposition): string {
 		const s = graph.sources.get(pt.chatId);
 		if (!s) continue;
 		const when = day(s.date);
-		const verb = s.kind === "note" ? "read in note" : s.kind === "session" ? (s.sessionKind === "practice" ? "practiced in" : "taught in") : "from";
+		const verb = s.kind === "note" ? "read in note" : s.kind === "session" ? (s.sessionShape === "practice" ? "practiced in" : "taught in") : "from";
 		const part = s.kind === "unknown" ? s.title : `${verb} "${clean(s.title, 80)}"${when ? `, ${when}` : ""}`;
 		// Two imports of the same note, or two same-titled sessions on one day, read as one source.
 		if (!parts.includes(part)) parts.push(part);

@@ -21,6 +21,17 @@ test("a proposition line names where it was learned", () => {
 	assert.match(propositionLine(graph, graph.byId.get("n_antibody")!), /read in note "Biology fundamentals", 2026-11-05/);
 });
 
+test("a plugin practice session reads as practiced, a plugin teaching session as taught", () => {
+	const chat = (id: string, shape: string) => ({ id, title: id, createdAt: "2026-12-27T00:00:00.000Z", messages: [], kind: "drill-kit:drill", version: 3, sessionKindBinding: { shape, recordKindId: "graph" } });
+	const g = createGraphReader(makeDataDir({
+		nodeLines: [node("n_a", "A", "From plugin practice", [pt("chat_p")]), node("n_b", "B", "From plugin teaching", [pt("chat_t")])],
+		chainLines: [],
+		chats: { chat_p: chat("chat_p", "practice"), chat_t: chat("chat_t", "teaching") },
+	})).read();
+	assert.match(propositionLine(g, g.byId.get("n_a")!), /practiced in "chat_p", 2026-12-27/);
+	assert.match(propositionLine(g, g.byId.get("n_b")!), /taught in "chat_t", 2026-12-27/);
+});
+
 test("identical source labels are listed once", () => {
 	const dir = makeDataDir({
 		nodeLines: [node("n_dup", "Dup", "Imported twice", [pt("src_a"), pt("src_b")])],

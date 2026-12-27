@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { checkFormat, createGraphReader, GraphReadError, mergeLedger, parseJsonl, resolveDataDir } from "../src/graph-files.ts";
+import { checkFormat, createGraphReader, GraphReadError, mergeLedger, parseJsonl, resolveDataDir, sessionShapeOfRecord } from "../src/graph-files.ts";
 import { chain, makeDataDir, node, NODES, pt, touchLater } from "./fixture.ts";
 
 test("merges repeated node lines: first line defines, later lines add phrasings and provenance", () => {
@@ -53,10 +53,34 @@ test("reads a data folder and resolves sources to titles", () => {
 	const graph = createGraphReader(makeDataDir()).read();
 	assert.equal(graph.propositions.length, NODES.length);
 	assert.equal(graph.chains.length, 2);
-	assert.deepEqual(graph.sources.get("chat_vax"), { id: "chat_vax", kind: "session", title: "how vaccines work", date: "2026-11-03T04:20:53.382Z", sessionKind: "teach" });
+	assert.deepEqual(graph.sources.get("chat_vax"), { id: "chat_vax", kind: "session", title: "how vaccines work", date: "2026-11-03T04:20:53.382Z", sessionKind: "teach", sessionShape: "teaching" });
 	assert.equal(graph.sources.get("chat_sys")!.sessionKind, "practice");
+	assert.equal(graph.sources.get("chat_sys")!.sessionShape, "practice");
 	assert.deepEqual(graph.sources.get("src_bio"), { id: "src_bio", kind: "note", title: "Biology fundamentals", date: "2026-11-05T00:00:00.000Z" });
 	assert.match(graph.lastChange!, /^\d{4}-\d{2}-\d{2}T/);
+});
+
+test("plugin session kinds read their shape from the saved binding, like LearnHarness savedSessionKindBinding", () => {
+	const bound = (shape: unknown, extra: Record<string, unknown> = {}) => ({ kind: "drill-kit:drill", version: 3, sessionKindBinding: { shape, recordKindId: "graph", ...extra } });
+	assert.equal(sessionShapeOfRecord(bound("practice")), "practice");
+	assert.equal(sessionShapeOfRecord(bound("teaching")), "teaching");
+	assert.equal(sessionShapeOfRecord(bound("free", { recordKindId: undefined })), "free");
+	assert.equal(sessionShapeOfRecord(bound("practice", { lifecycle: "selected" })), "practice");
+	// Invalid or legacy bindings fall back to the native mapping (a plugin kind reads as teaching).
+	assert.equal(sessionShapeOfRecord({ ...bound("practice"), version: 2 }), "teaching");
+	assert.equal(sessionShapeOfRecord(bound("quiz")), "teaching");
+	assert.equal(sessionShapeOfRecord(bound("free", { lifecycle: "selected" })), "teaching");
+	assert.equal(sessionShapeOfRecord(bound("practice", { recordKindId: "Not A Kind" })), "teaching");
+	assert.equal(sessionShapeOfRecord({ kind: "practice", version: 3, sessionKindBinding: { shape: "teaching" } }), "practice");
+	assert.equal(sessionShapeOfRecord({}), "teaching");
+
+	const dir = makeDataDir({
+		nodeLines: [node("n_drill", "Drilled", "Learned in a plugin practice session", [pt("chat_drill")])],
+		chainLines: [],
+		chats: { chat_drill: { id: "chat_drill", title: "Drills", createdAt: "2026-12-27T00:00:00.000Z", messages: [], ...bound("practice") } },
+	});
+	const source = createGraphReader(dir).read().sources.get("chat_drill");
+	assert.deepEqual(source, { id: "chat_drill", kind: "session", title: "Drills", date: "2026-12-27T00:00:00.000Z", sessionKind: "drill-kit:drill", sessionShape: "practice" });
 });
 
 test("a note without a display name falls back to its path; a deleted source is labeled honestly", () => {

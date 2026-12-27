@@ -42,9 +42,13 @@ export interface SourceInfo {
 	title: string;
 	/** ISO time the session was created or the note was imported. */
 	date?: string;
-	/** "practice" or "teach" for sessions. */
+	/** Exact session kind for sessions: "teach", "practice" or a plugin kind "<pluginId>:<localId>". */
 	sessionKind?: string;
+	/** The session's shape: native kinds by their mapping, plugin kinds by their saved binding. */
+	sessionShape?: SessionShape;
 }
+
+export type SessionShape = "teaching" | "practice" | "free";
 
 export interface KnowledgeGraph {
 	propositions: Proposition[];
@@ -190,7 +194,27 @@ function parseObject(text: string | undefined): Record<string, unknown> {
 	} catch { return {}; }
 }
 
-interface ChatTitle { title: string; createdAt?: string; kind?: string; sig: string }
+interface ChatTitle { title: string; createdAt?: string; kind: string; shape: SessionShape; sig: string }
+
+const PLUGIN_KIND_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*:[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const BOUND_PLUGIN_CHAT_VERSION = 3;
+const isShape = (v: unknown): v is SessionShape => v === "teaching" || v === "practice" || v === "free";
+const isRecordKindRef = (v: unknown) => v === "graph" || (isString(v) && PLUGIN_KIND_ID.test(v));
+
+/** Shape of a saved chat, following LearnHarness `savedSessionKindBinding` and `sessionShapeOf`
+ * (src/core/session-kinds.ts): a plugin kind's shape comes from the binding saved in a version-3
+ * record; anything else, including a plugin kind without a valid binding, reads by the native
+ * mapping (practice is practice, everything else is teaching). */
+export function sessionShapeOfRecord(record: Record<string, unknown>): SessionShape {
+	const kind = record.kind;
+	const binding = record.sessionKindBinding;
+	if (record.version === BOUND_PLUGIN_CHAT_VERSION && isString(kind) && PLUGIN_KIND_ID.test(kind) && isRecord(binding) && isShape(binding.shape)) {
+		const lifecycleOk = binding.lifecycle === undefined || (binding.lifecycle === "selected" && binding.shape !== "free");
+		const recordOk = binding.recordKindId === undefined || isRecordKindRef(binding.recordKindId);
+		if (lifecycleOk && recordOk) return binding.shape;
+	}
+	return kind === "practice" ? "practice" : "teaching";
+}
 
 /** Reads the graph lazily and re-reads only what changed since the last call. */
 export function createGraphReader(dataDir: string) {
@@ -214,6 +238,7 @@ export function createGraphReader(dataDir: string) {
 			title: record.title,
 			createdAt: isString(record.createdAt) ? record.createdAt : undefined,
 			kind: isString(record.kind) ? record.kind : "teach",
+			shape: sessionShapeOfRecord(record),
 			sig,
 		};
 		chatTitles.set(id, entry);
@@ -247,7 +272,7 @@ export function createGraphReader(dataDir: string) {
 		const sources = new Map<string, SourceInfo>();
 		for (const id of sourceIds) {
 			const chat = chatTitle(id);
-			if (chat) { sources.set(id, { id, kind: "session", title: chat.title, date: chat.createdAt, sessionKind: chat.kind }); continue; }
+			if (chat) { sources.set(id, { id, kind: "session", title: chat.title, date: chat.createdAt, sessionKind: chat.kind, sessionShape: chat.shape }); continue; }
 			const note = notes[id];
 			if (isRecord(note) && isString(note.filePath)) {
 				const placement = isRecord(placements) ? placements[id] : undefined;
